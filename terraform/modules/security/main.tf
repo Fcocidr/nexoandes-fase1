@@ -1,6 +1,6 @@
 resource "aws_security_group" "alb" {
   name        = "${var.name_prefix}-aws-sg-alb"
-  description = "ALB del Portal NexoAndes U2: HTTP desde origenes autorizados"
+  description = "ALB del Portal NexoAndes U3: HTTP desde origenes autorizados"
   vpc_id      = var.vpc_id
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-aws-sg-alb" })
@@ -8,7 +8,7 @@ resource "aws_security_group" "alb" {
 
 resource "aws_security_group" "ec2" {
   name        = "${var.name_prefix}-aws-sg-ec2"
-  description = "Instancias del Portal NexoAndes U2: HTTP solo desde el SG del ALB"
+  description = "Instancias del Portal NexoAndes U3: HTTP solo desde el SG del ALB"
   vpc_id      = var.vpc_id
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-aws-sg-ec2" })

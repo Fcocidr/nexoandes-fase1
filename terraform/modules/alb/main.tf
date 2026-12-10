@@ -17,7 +17,7 @@ resource "aws_lb_target_group" "portal" {
   target_type          = "instance"
   deregistration_delay = 30
 
-  # Salud funcional: /api/check devuelve 200 solo si el Portal cumple su comprobacion.
+  # Salud ELB: la ruta /health devuelve 503 cuando se inyecta la falla; el ASG usa este estado para reemplazar.
   health_check {
     enabled             = true
     path                = var.health_check_path
@@ -28,6 +28,13 @@ resource "aws_lb_target_group" "portal" {
     timeout             = 5
     healthy_threshold   = 3
     unhealthy_threshold = 2
+  }
+
+  # Afinidad para que los botones del Portal lleguen a la misma instancia (el curl del observador no guarda cookies).
+  stickiness {
+    enabled         = true
+    type            = "lb_cookie"
+    cookie_duration = 3600
   }
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-aws-tg" })

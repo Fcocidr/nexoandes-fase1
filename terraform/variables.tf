@@ -26,17 +26,17 @@ variable "course" {
 
 variable "portal_version" {
   type        = string
-  description = "Version del Portal que se despliega en AWS (v1 o v2)."
+  description = "Version funcional del Portal prevista para los ensayos U3 (app_version)."
 
   validation {
-    condition     = contains(["v1", "v2"], var.portal_version)
-    error_message = "portal_version debe ser v1 o v2."
+    condition     = can(regex("^[A-Za-z0-9._-]{2,40}$", var.portal_version))
+    error_message = "portal_version debe tener entre 2 y 40 caracteres: letras, numeros, punto, guion o guion bajo."
   }
 }
 
 variable "build_ref" {
   type        = string
-  description = "Referencia real del artefacto desplegado (etiqueta Git del commit, por ejemplo u2-v1)."
+  description = "Referencia real del artefacto desplegado (por ejemplo u3-aws-1)."
 
   validation {
     condition     = can(regex("^[A-Za-z0-9._-]{4,80}$", var.build_ref))
@@ -44,20 +44,22 @@ variable "build_ref" {
   }
 }
 
-variable "ami_id" {
+variable "ami_ssm_parameter" {
   type        = string
-  description = "ID fijo de la AMI (Amazon Linux 2023). Se fija para poder reproducir y recuperar la version."
-
-  validation {
-    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.ami_id))
-    error_message = "ami_id debe ser un ID de AMI valido (ami-...)."
-  }
+  description = "Parametro publico de Canonical con la AMI vigente de Ubuntu Server 24.04 LTS x86_64."
+  default     = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 }
 
 variable "instance_type" {
   type        = string
-  description = "Tipo de instancia EC2 del laboratorio."
-  default     = "t3.micro"
+  description = "Tipo de instancia EC2 (2 vCPU requeridas por el limite de CPU del servicio del Portal)."
+  default     = "m7i-flex.large"
+}
+
+variable "instance_profile_name" {
+  type        = string
+  description = "Perfil de instancia autorizado por Learner Lab."
+  default     = "LabInstanceProfile"
 }
 
 variable "availability_zones" {
@@ -71,19 +73,89 @@ variable "availability_zones" {
   }
 }
 
-variable "desired_capacity" {
+variable "asg_min_size" {
   type        = number
-  description = "Capacidad base fija del grupo (instancias en servicio)."
+  description = "Capacidad minima del ASG. 0 en la etapa de apoyos (sin instancias); 2 en la etapa completa."
+  default     = 2
+}
+
+variable "asg_initial_desired" {
+  type        = number
+  description = "Capacidad deseada inicial al crear el ASG. Despues la administra el controlador de escalamiento."
   default     = 2
 }
 
 variable "max_capacity" {
   type        = number
-  description = "Limite que admite la capacidad temporal durante el reemplazo (no es autoescalamiento)."
+  description = "Capacidad maxima del ASG."
   default     = 3
 
   validation {
-    condition     = var.max_capacity >= 2
-    error_message = "max_capacity debe ser al menos 2."
+    condition     = var.max_capacity >= 2 && var.max_capacity + var.replacement_reserve <= 6
+    error_message = "max_capacity debe ser al menos 2 y, sumada a replacement_reserve, no superar 6 EC2."
+  }
+}
+
+variable "replacement_reserve" {
+  type        = number
+  description = "Posiciones reservadas para reemplazos y rebalanceos (1 a 3, segun el README del Portal)."
+  default     = 2
+
+  validation {
+    condition     = var.replacement_reserve >= 1 && var.replacement_reserve <= 3
+    error_message = "replacement_reserve debe estar entre 1 y 3."
+  }
+}
+
+variable "target_cpu_percent" {
+  type        = number
+  description = "Objetivo de CPU promedio del grupo para la politica de target tracking."
+  default     = 25
+}
+
+variable "instance_warmup_seconds" {
+  type        = number
+  description = "Calentamiento de instancia nueva para la politica de escalamiento."
+  default     = 180
+}
+
+variable "health_check_grace_seconds" {
+  type        = number
+  description = "Gracia de salud desde InService para que termine el bootstrap."
+  default     = 300
+}
+
+variable "detailed_monitoring" {
+  type        = bool
+  description = "Monitoreo detallado de EC2 (1 minuto), necesario para que target tracking vea la carga."
+  default     = true
+}
+
+variable "max_load_seconds" {
+  type        = number
+  description = "Techo de duracion de una activacion de carga del Portal (5 a 300 s)."
+  default     = 300
+}
+
+variable "max_cpu_percent" {
+  type        = number
+  description = "Techo de intensidad nominal por proceso del Portal (10 a 70)."
+  default     = 70
+}
+
+variable "max_workers" {
+  type        = number
+  description = "Procesos de carga maximos del Portal (1 o 2)."
+  default     = 2
+}
+
+variable "allowed_cidr" {
+  type        = string
+  description = "Origen autorizado para HTTP hacia el ALB (la IP del operador en /32)."
+  default     = "0.0.0.0/0"
+
+  validation {
+    condition     = can(cidrhost(var.allowed_cidr, 0))
+    error_message = "allowed_cidr debe ser un CIDR valido (por ejemplo 203.0.113.10/32)."
   }
 }

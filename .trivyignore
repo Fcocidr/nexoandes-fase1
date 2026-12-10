@@ -8,3 +8,5 @@ AVD-AWS-0164
 # U2: el ALB es internet-facing y publica HTTP/80 segun el diagrama del docente
 AVD-AWS-0053
 AVD-AWS-0054
+# U3: el bucket de coordinacion usa cifrado AES256 administrado por S3, requerido por el Portal (ServerSideEncryption=AES256); Learner Lab no ofrece claves KMS propias
+AVD-AWS-0132

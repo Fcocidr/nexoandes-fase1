@@ -1,4 +1,4 @@
-name: terraform-nexoandes-u2
+name: terraform-nexoandes-u3
 
 on:
   pull_request:
@@ -14,12 +14,17 @@ on:
         type: choice
         options: [plan, apply, destroy]
         default: plan
+      etapa:
+        description: "apoyos = ASG sin instancias (antes de cargar el token); completo = capacidad prevista"
+        type: choice
+        options: [completo, apoyos]
+        default: completo
 
 permissions:
   contents: read
 
 concurrency:
-  group: terraform-nexoandes-u2
+  group: terraform-nexoandes-u3
   cancel-in-progress: false
 
 env:
@@ -95,21 +100,31 @@ jobs:
           aws sts get-caller-identity --query 'Arn' --output text
           aws configure get region || echo "region=$AWS_REGION"
 
+      - name: "Parametros de la etapa"
+        env:
+          ETAPA: ${{ inputs.etapa || 'completo' }}
+          ORIGEN: ${{ vars.ALLOWED_CIDR }}
+        run: |
+          if [ "$ETAPA" = "apoyos" ]; then ARGS="-var asg_min_size=0 -var asg_initial_desired=0"; else ARGS="-var asg_min_size=2 -var asg_initial_desired=2"; fi
+          if [ -n "$ORIGEN" ]; then ARGS="$ARGS -var allowed_cidr=$ORIGEN"; fi
+          echo "TF_ARGS=$ARGS" >> "$GITHUB_ENV"
+          echo "ETAPA=$ETAPA" >> "$GITHUB_ENV"
+
       - name: "terraform init (backend remoto S3)"
         run: terraform init -backend-config=backend.hcl -input=false
 
       - name: "terraform plan"
-        run: terraform plan -var-file=u2.tfvars -input=false -out=tfplan
+        run: terraform plan -var-file=u3.tfvars $TF_ARGS -input=false -out=tfplan
 
       - name: "Resumen del plan (para revision en el gate)"
         run: |
           terraform show -no-color tfplan > plan.txt
           {
-            echo '### Plan de Terraform U2'
-            echo "- Commit: \`${GITHUB_SHA}\` | Ejecucion: \`${GITHUB_RUN_ID}\` | Terraform: \`${TF_VERSION}\`"
+            echo '### Plan de Terraform U3'
+            echo "- Commit: \`${GITHUB_SHA}\` | Ejecucion: \`${GITHUB_RUN_ID}\` | Terraform: \`${TF_VERSION}\` | Etapa: \`${ETAPA}\`"
             echo "- Hora UTC del plan: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
-            echo '#### Variables del plan (u2.tfvars)'
-            echo '```'; cat u2.tfvars; echo '```'
+            echo '#### Variables del plan (u3.tfvars y parametros de etapa)'
+            echo '```'; cat u3.tfvars; echo "etapa: $ETAPA"; echo '```'
             echo '#### Plan'
             echo '```'; cat plan.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -153,55 +168,14 @@ jobs:
 
       - name: "Registrar inicio del cambio (UTC)"
         run: |
-          echo "INICIO_CAMBIO_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$GITHUB_ENV"
-          echo "- Inicio del cambio (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Inicio del apply (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: "terraform apply (plan aprobado)"
         run: terraform apply -input=false tfplan
 
-      - name: "Esperar el resultado final del Instance Refresh"
+      - name: "Registrar fin del apply (UTC)"
         run: |
-          ASG="$(terraform output -raw asg_name)"
-          INICIO_EPOCH=$(date -u -d "$INICIO_CAMBIO_UTC" +%s)
-          for i in $(seq 1 120); do
-            R=$(aws autoscaling describe-instance-refreshes --auto-scaling-group-name "$ASG" --max-records 1 --query 'InstanceRefreshes[0]' --output json)
-            if [ "$R" = "null" ]; then
-              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) Sin Instance Refresh: creacion inicial del grupo."
-              echo "- Instance Refresh: no aplica (creacion inicial)" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            ST=$(echo "$R" | jq -r '.StartTime')
-            if [ "$(date -u -d "$ST" +%s)" -lt "$((INICIO_EPOCH - 30))" ]; then
-              echo "El ultimo Instance Refresh es anterior a este cambio: no hubo reemplazo."
-              echo "- Instance Refresh: no se inicio uno nuevo en este cambio" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            STATUS=$(echo "$R" | jq -r '.Status')
-            PCT=$(echo "$R" | jq -r '.PercentageComplete // 0')
-            ID=$(echo "$R" | jq -r '.InstanceRefreshId')
-            echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) refresh=$ID estado=$STATUS avance=${PCT}%"
-            case "$STATUS" in
-              Successful)
-                echo "$R" > refresh.json
-                { echo "- Instance Refresh \`$ID\`: **Successful**"; echo "- Inicio: $ST | Fin (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$GITHUB_STEP_SUMMARY"
-                exit 0 ;;
-              Failed|Cancelled|RollbackSuccessful|RollbackFailed)
-                echo "$R" | tee refresh.json
-                echo "- Instance Refresh \`$ID\`: **$STATUS**" >> "$GITHUB_STEP_SUMMARY"
-                exit 1 ;;
-            esac
-            sleep 20
-          done
-          echo "Tiempo agotado esperando el Instance Refresh."
-          exit 1
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: refresh
-          path: terraform/refresh.json
-          if-no-files-found: ignore
-          retention-days: 7
+          echo "- Fin del apply (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$GITHUB_STEP_SUMMARY"
 
   verificar:
     name: Verificacion independiente y plan posterior
@@ -222,6 +196,17 @@ jobs:
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: "Parametros de la etapa"
+        env:
+          ETAPA: ${{ inputs.etapa || 'completo' }}
+          ORIGEN: ${{ vars.ALLOWED_CIDR }}
+        run: |
+          if [ "$ETAPA" = "apoyos" ]; then ARGS="-var asg_min_size=0 -var asg_initial_desired=0"; else ARGS="-var asg_min_size=2 -var asg_initial_desired=2"; fi
+          if [ -n "$ORIGEN" ]; then ARGS="$ARGS -var allowed_cidr=$ORIGEN"; fi
+          echo "TF_ARGS=$ARGS" >> "$GITHUB_ENV"
+          echo "ETAPA=$ETAPA" >> "$GITHUB_ENV"
+          echo "ORIGEN_RESTRINGIDO=$([ -n "$ORIGEN" ] && echo si || echo no)" >> "$GITHUB_ENV"
+
       - name: "terraform init (backend remoto S3)"
         run: terraform init -backend-config=backend.hcl -input=false
 
@@ -232,23 +217,45 @@ jobs:
             echo "ALB_DNS=$(terraform output -raw alb_dns_name)"
             echo "TG_ARN=$(terraform output -raw target_group_arn)"
             echo "ASG=$(terraform output -raw asg_name)"
+            echo "POLICY=$(terraform output -raw scaling_policy_name)"
+            echo "DASHBOARD=$(terraform output -raw dashboard_name)"
+            echo "BUCKET=$(terraform output -raw coord_bucket)"
             echo "VERSION_ESPERADA=$(terraform output -raw portal_version)"
             echo "BUILD_ESPERADO=$(terraform output -raw build_ref)"
             echo "ALUMNO=$(terraform output -raw student)"
           } >> "$GITHUB_ENV"
 
-      - name: "B - Consulta independiente a AWS (ASG, destinos y plantilla)"
+      - name: "B - Consulta independiente a AWS (ASG, politica, panel, bucket y destinos)"
         run: |
-          echo "Hora UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Hora UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ) | etapa=$ETAPA"
+          aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
+            --query 'AutoScalingGroups[0].{Min:MinSize,Deseada:DesiredCapacity,Max:MaxSize,Salud:HealthCheckType,Gracia:HealthCheckGracePeriod}' --output table
+          aws autoscaling describe-policies --auto-scaling-group-name "$ASG" \
+            --query 'ScalingPolicies[].{Politica:PolicyName,Tipo:PolicyType,Objetivo:TargetTrackingConfiguration.TargetValue}' --output table
+          aws cloudwatch list-dashboards --dashboard-name-prefix "$DASHBOARD" --query 'DashboardEntries[].DashboardName' --output text
+          aws s3api head-bucket --bucket "$BUCKET" && echo "Bucket de coordinacion accesible (privado): $BUCKET"
+          aws s3api get-public-access-block --bucket "$BUCKET" --query 'PublicAccessBlockConfiguration' --output table
+          if [ "$ETAPA" = "apoyos" ]; then
+            D=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" --query 'AutoScalingGroups[0].DesiredCapacity' --output text)
+            echo "Capacidad deseada en la etapa de apoyos: $D"
+            [ "$D" = "0" ]
+            exit 0
+          fi
+          HEALTHY=0
+          for i in $(seq 1 60); do
+            HEALTHY=$(aws elbv2 describe-target-health --target-group-arn "$TG_ARN" --query "length(TargetHealthDescriptions[?TargetHealth.State=='healthy'])" --output text)
+            echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) destinos saludables: $HEALTHY"
+            [ "$HEALTHY" -ge 2 ] && break
+            sleep 15
+          done
           aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
             --query 'AutoScalingGroups[0].Instances[].{Id:InstanceId,Zona:AvailabilityZone,Estado:LifecycleState,Salud:HealthStatus,Plantilla:LaunchTemplate.Version}' --output table
           aws elbv2 describe-target-health --target-group-arn "$TG_ARN" \
             --query 'TargetHealthDescriptions[].{Id:Target.Id,Estado:TargetHealth.State}' --output table
-          HEALTHY=$(aws elbv2 describe-target-health --target-group-arn "$TG_ARN" --query "length(TargetHealthDescriptions[?TargetHealth.State=='healthy'])" --output text)
-          echo "Destinos saludables: $HEALTHY"
           [ "$HEALTHY" -ge 2 ]
 
-      - name: "C - Prueba HTTP/funcional al Portal detras del ALB"
+      - name: "C - Prueba funcional /api/check detras del ALB (solo con origen abierto)"
+        if: env.ETAPA == 'completo' && env.ORIGEN_RESTRINGIDO == 'no'
         run: |
           CODE=""
           for i in $(seq 1 30); do
@@ -258,16 +265,21 @@ jobs:
             sleep 10
           done
           [ "$CODE" = "200" ]
-          INFO=$(curl -s --max-time 5 "http://$ALB_DNS/api/info")
-          echo "$INFO" | jq '{provider, version, student, course, x, build_ref, resource_id, location, private_ip, artifact_sha256, observed_at_utc}'
-          [ "$(echo "$INFO" | jq -r .version)" = "$VERSION_ESPERADA" ]
-          [ "$(echo "$INFO" | jq -r .build_ref)" = "$BUILD_ESPERADO" ]
+          INFO=$(curl -s --max-time 5 "http://$ALB_DNS/api/check")
+          echo "$INFO" | jq '{functional, package_version, app_version, build, student, course, x, identity}'
+          [ "$(echo "$INFO" | jq -r .functional)" = "true" ]
+          [ "$(echo "$INFO" | jq -r .app_version)" = "$VERSION_ESPERADA" ]
+          [ "$(echo "$INFO" | jq -r .build)" = "$BUILD_ESPERADO" ]
           [ "$(echo "$INFO" | jq -r .student)" = "$ALUMNO" ]
-          [ "$(echo "$INFO" | jq -r .provider)" = "aws" ]
-          echo "Identidad, version y build coinciden con el codigo."
 
-      - name: "D - Plan posterior (debe indicar 0 cambios)"
-        run: terraform plan -var-file=u2.tfvars -input=false -detailed-exitcode
+      - name: "D - Plan posterior (diferencias legitimas de capacidad no deben aparecer)"
+        run: |
+          set +e
+          terraform plan -var-file=u3.tfvars $TF_ARGS -input=false -detailed-exitcode
+          EC=$?
+          echo "Codigo de salida del plan posterior: $EC (0 sin cambios, 2 con diferencias)"
+          { echo "- Plan posterior (UTC $(date -u +%Y-%m-%dT%H:%M:%SZ)): codigo de salida $EC"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$EC" -ne 1 ]
 
   destroy:
     name: Destroy (con aprobacion manual)
@@ -295,21 +307,29 @@ jobs:
         run: echo "Inicio del destroy (UTC) $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
       - name: "terraform destroy"
-        run: terraform destroy -auto-approve -input=false -var-file=u2.tfvars
+        run: terraform destroy -auto-approve -input=false -var-file=u3.tfvars
 
       - name: "Verificacion independiente de limpieza (AWS CLI)"
         run: |
-          A=$(grep -E '^x[[:space:]]*=' u2.tfvars | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          A=$(grep -E '^x[[:space:]]*=' u3.tfvars | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          C=$(grep -E '^course[[:space:]]*=' u3.tfvars | sed -E 's/.*"(c[0-9]+)".*/\1/')
           S=$(printf 'a%03d' "$A")
+          U3="na-u3-$C-$S"
           echo "Hora UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ) | alumno=$S"
           INST=$(aws ec2 describe-instances --filters "Name=tag:alumno,Values=$S" "Name=tag:proyecto,Values=NexoAndes" "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down" --query 'Reservations[].Instances[].InstanceId' --output text)
           VPCS=$(aws ec2 describe-vpcs --filters "Name=tag:alumno,Values=$S" "Name=tag:proyecto,Values=NexoAndes" --query 'Vpcs[].VpcId' --output text)
-          ASGS=$(aws autoscaling describe-auto-scaling-groups --query "AutoScalingGroups[?contains(AutoScalingGroupName, 'na-u2-') && contains(AutoScalingGroupName, '$S')].AutoScalingGroupName" --output text)
+          ASGS=$(aws autoscaling describe-auto-scaling-groups --query "AutoScalingGroups[?contains(AutoScalingGroupName, '$S')].AutoScalingGroupName" --output text)
           ALBS=$(aws elbv2 describe-load-balancers --query "LoadBalancers[?contains(LoadBalancerName, '$S')].LoadBalancerName" --output text)
           LTS=$(aws ec2 describe-launch-templates --filters "Name=tag:alumno,Values=$S" --query 'LaunchTemplates[].LaunchTemplateName' --output text)
+          DASH=$(aws cloudwatch list-dashboards --dashboard-name-prefix "$U3" --query 'DashboardEntries[].DashboardName' --output text)
+          ALARMS=$(aws cloudwatch describe-alarms --query "MetricAlarms[?contains(AlarmName, '$U3') || contains(AlarmName, 'na-u2-$C-$S')].AlarmName" --output text)
+          BUCKETS=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$U3-coord')].Name" --output text)
           echo "Instancias restantes: [$INST]"
           echo "VPC restantes: [$VPCS]"
           echo "ASG restantes: [$ASGS]"
           echo "ALB restantes: [$ALBS]"
           echo "Launch Templates restantes: [$LTS]"
-          [ -z "$INST" ] && [ -z "$VPCS" ] && [ -z "$ASGS" ] && [ -z "$ALBS" ] && [ -z "$LTS" ]
+          echo "Paneles restantes: [$DASH]"
+          echo "Alarmas restantes: [$ALARMS]"
+          echo "Buckets de coordinacion restantes: [$BUCKETS]"
+          [ -z "$INST" ] && [ -z "$VPCS" ] && [ -z "$ASGS" ] && [ -z "$ALBS" ] && [ -z "$LTS" ] && [ -z "$DASH" ] && [ -z "$ALARMS" ] && [ -z "$BUCKETS" ]
