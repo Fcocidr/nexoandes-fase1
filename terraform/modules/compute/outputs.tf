@@ -13,6 +13,11 @@ output "asg_name" {
   value       = aws_autoscaling_group.portal.name
 }
 
+output "scaling_policy_name" {
+  description = "Nombre de la politica de target tracking."
+  value       = aws_autoscaling_policy.cpu_target.name
+}
+
 output "imds_http_tokens" {
   description = "Modo de tokens de IMDS (required = IMDSv2)."
   value       = aws_launch_template.portal.metadata_options[0].http_tokens

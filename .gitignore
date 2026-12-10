@@ -14,10 +14,11 @@ override.tf.json
 .terraformrc
 terraform.rc
 
-# Variables locales. u2.tfvars SI se versiona: solo contiene valores de identificacion, sin secretos
+# Variables locales. u2.tfvars y u3.tfvars SI se versionan: solo contiene valores de identificacion, sin secretos
 *.tfvars
 *.tfvars.json
 !terraform/u2.tfvars
+!terraform/u3.tfvars
 
 # Credenciales y secretos
 *.pem

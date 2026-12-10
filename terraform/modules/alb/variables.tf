@@ -20,8 +20,8 @@ variable "security_group_id" {
 
 variable "health_check_path" {
   type        = string
-  description = "Ruta del health check funcional del Portal."
-  default     = "/api/check"
+  description = "Ruta de salud definida por el paquete del Portal U3."
+  default     = "/health"
 }
 
 variable "tags" {
