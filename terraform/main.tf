@@ -88,7 +88,6 @@ module "coordination" {
   source = "./modules/coordination"
 
   bucket_name = local.coord_bucket
-  tags        = local.common_tags
 }
 
 module "compute" {

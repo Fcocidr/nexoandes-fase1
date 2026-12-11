@@ -309,6 +309,16 @@ jobs:
       - name: "terraform destroy"
         run: terraform destroy -auto-approve -input=false -var-file=u3.tfvars
 
+      - name: "Retiro del bucket de coordinacion (creado fuera de Terraform por restriccion SCP)"
+        run: |
+          A=$(grep -E '^x[[:space:]]*=' u3.tfvars | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          C=$(grep -E '^course[[:space:]]*=' u3.tfvars | sed -E 's/.*"(c[0-9]+)".*/\1/')
+          S=$(printf 'a%03d' "$A")
+          ACC=$(aws sts get-caller-identity --query Account --output text)
+          B="na-u3-$C-$S-coord-$ACC"
+          aws s3 rm "s3://$B" --recursive || true
+          aws s3api delete-bucket --bucket "$B" || true
+          echo "Bucket retirado (si existia): $B"
       - name: "Verificacion independiente de limpieza (AWS CLI)"
         run: |
           A=$(grep -E '^x[[:space:]]*=' u3.tfvars | sed -E 's/[^0-9]*([0-9]+).*/\1/')
