@@ -51,7 +51,7 @@ locals {
     max_workers         = var.max_workers
   }
 
-  portal_user_data = templatefile("${path.module}/templates/user_data_u3.sh.tpl", {
+  portal_user_data = templatefile("${path.module}/templates/user_data_et.sh.tpl", {
     portal_config_b64 = base64encode(jsonencode(local.portal_config))
   })
 }

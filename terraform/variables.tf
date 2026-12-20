@@ -36,7 +36,7 @@ variable "portal_version" {
 
 variable "build_ref" {
   type        = string
-  description = "Referencia real del artefacto desplegado (por ejemplo u3-aws-1)."
+  description = "Referencia real del artefacto desplegado (por ejemplo base-1 o et-1)."
 
   validation {
     condition     = can(regex("^[A-Za-z0-9._-]{4,80}$", var.build_ref))
@@ -133,14 +133,14 @@ variable "detailed_monitoring" {
 
 variable "max_load_seconds" {
   type        = number
-  description = "Techo de duracion de una activacion de carga del Portal (5 a 300 s)."
-  default     = 300
+  description = "Techo de duracion de una activacion de carga del Portal (5 a 600 s)."
+  default     = 600
 }
 
 variable "max_cpu_percent" {
   type        = number
-  description = "Techo de intensidad nominal por proceso del Portal (10 a 70)."
-  default     = 70
+  description = "Techo de intensidad nominal por proceso del Portal (10 a 90)."
+  default     = 90
 }
 
 variable "max_workers" {
