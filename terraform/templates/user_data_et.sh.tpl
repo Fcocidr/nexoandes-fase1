@@ -38,6 +38,10 @@ chown root:nexoandes /etc/nexoandes/config.json
 python3 -m venv /opt/nexoandes/venv
 # Dependencia fijada para reproducibilidad.
 retry_install /opt/nexoandes/venv/bin/pip install --disable-pip-version-check --timeout 20 --retries 3 'boto3==1.43.123'
+# El venv se crea como root con umask 027. Permitir al servicio recorrerlo
+# sin abrir /opt/nexoandes ni la configuracion a otros usuarios.
+chgrp -R nexoandes /opt/nexoandes/venv
+chmod -R g+rX /opt/nexoandes/venv
 cat >/opt/nexoandes/portal.py <<'PORTAL_PY'
 """Portal didactico ET. Nunca modifica EC2, ASG, ELB ni CloudWatch."""
 import concurrent.futures
