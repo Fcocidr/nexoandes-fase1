@@ -115,5 +115,5 @@ output "dashboard_name" {
 
 output "user_data_encoded_bytes" {
   description = "Caracteres del user data comprimido (gzip) y en Base64; el maximo de EC2 es 16384 bytes sin codificar (21844 caracteres Base64)."
-  value       = length(base64gzip(file("${path.module}/templates/user_data_u3.sh.tpl")))
+  value       = length(base64gzip(file("${path.module}/templates/user_data_et.sh.tpl")))
 }
