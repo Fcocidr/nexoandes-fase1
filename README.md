@@ -78,17 +78,26 @@ Controles (`fmt -check`, `validate`, `terraform test`, TFLint, Trivy) -> plan gu
 
 State remoto en S3 privado (ver `backend.tf`), nunca en Git. Credenciales temporales del laboratorio como secretos de GitHub. El token del Portal vive solo en el bucket de coordinacion y en la maquina del operador, no en el repositorio ni en las evidencias.
 
-## Examen Transversal (completar durante la aplicacion)
+## Examen Transversal - cambio aplicado
 
 | Dato | Valor |
 |---|---|
-| Commit de partida (tag `base-u3`) | ____ |
-| Rama / PR del cambio | `feat/examen-et` / #__ |
-| Version y build | et / et-1 (tag `et-1`, commit ____) |
-| Run de aplicacion | n.o ____ (ID ____) |
-| Version anterior de la plantilla (retorno) | v__ |
-| Diagrama real del cambio | ____ |
+| Commit de partida (tag base-et) | 7771685 |
+| Rama y PR del cambio | feat/examen-et, PR #13 (merge ce3899a) |
+| Version y build | et / et-1, objetivo CPU 40 % |
+| Run de aplicacion | n. 41 (ID 50932860821) |
+| Version anterior | plantilla v1 (base / base-1) |
+| Run de destroy | n. 43 |
 
+```mermaid
+flowchart LR
+  PR["PR #13: u3.tfvars"] --> P["Pipeline: controles, plan, aprobacion, apply"]
+  P --> LT["Plantilla v1 a v2"]
+  P --> POL["Politica CPU 25 a 40 %"]
+  LT --> S["ex_surge.ps1: 2 a 3, retira antiguas, vuelve a 2"]
+  S --> ASG["ASG 2/2/3 con version et"]
+  POL --> ASG
+```
 ## Limitaciones conocidas
 
 Reinicios del laboratorio dejan el ASG en 0 instancias (se recompone y se registra); un SCP niega `s3:GetBucketObjectLockConfiguration` y `autoscaling:StartInstanceRefresh`; el generador de carga del Portal actua en una sola instancia (hasta 2 procesos al 90 % por 600 s), por lo que aporta cerca de 45 % al promedio de un grupo de 2 y deja poco margen sobre el objetivo de 40 %.
